@@ -1,0 +1,89 @@
+// Prisma schema for Aimfox — Phase 1
+// Tables for browser automation, prospects, campaigns, and inbox land in later phases.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  linkedinAccounts LinkedInAccount[]
+  proxies          Proxy[]
+
+  @@index([email])
+}
+
+enum LinkedInAccountStatus {
+  DISCONNECTED
+  CONNECTING
+  CONNECTED
+  NEEDS_VERIFICATION
+  ERROR
+}
+
+model LinkedInAccount {
+  id                 String                @id @default(cuid())
+  userId             String
+  linkedinEmail      String
+  // Encrypted with AES-256-GCM (see src/lib/crypto.ts).
+  // Stored as "iv:authTag:ciphertext" hex string.
+  linkedinPassword   String
+  displayName        String?
+  linkedinProfileUrl String?
+  status             LinkedInAccountStatus @default(DISCONNECTED)
+  statusMessage      String?
+  // Encrypted serialized browser storage state (cookies + localStorage).
+  // Populated by the Phase 2 worker after a successful login.
+  sessionData        String?
+  proxyId            String?
+  dailySendLimit     Int                   @default(50)
+  dailyMessageLimit  Int                   @default(100)
+  lastSyncedAt       DateTime?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  proxy Proxy? @relation(fields: [proxyId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, linkedinEmail])
+  @@index([userId])
+  @@index([proxyId])
+}
+
+enum ProxyProtocol {
+  HTTP
+  HTTPS
+  SOCKS5
+}
+
+model Proxy {
+  id            String        @id @default(cuid())
+  userId        String
+  label         String
+  host          String
+  port          Int
+  protocol      ProxyProtocol @default(HTTP)
+  username      String?
+  // Encrypted with AES-256-GCM. Nullable when proxy doesn't require auth.
+  password      String?
+  isHealthy     Boolean       @default(true)
+  lastCheckedAt DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  linkedinAccounts LinkedInAccount[]
+
+  @@index([userId])
+}
